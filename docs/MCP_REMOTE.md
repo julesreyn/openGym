@@ -128,6 +128,7 @@ preview writes with `dry_run`, save after the user agrees.
 | search_exercises | Workouts or Plans: See (the library, not your data) |
 | get_bodyweight | Body weight: See |
 | log_workout | Workouts: Change directly |
+| log_bodyweight | Body weight: Change directly |
 | create_routine, update_routine, delete_routine | Plans: Change directly |
 
 `update_routine` with `expected_revision` and `delete_routine` (which needs it, and

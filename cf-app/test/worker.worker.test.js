@@ -68,6 +68,17 @@ describe('remote MCP (/mcp)', () => {
     expect(data.state.workouts.some(w => w.d === '2026-11-21')).toBe(true);
   });
 
+  it('log_bodyweight: offered with body weight at apply, and the weigh-ins land in the profile', async () => {
+    const { cookie } = await signUp('Scale');
+    await api('/api/data', { method: 'PUT', cookie, body: { state: doc(), baseRev: 0 } });
+    expect((await (await rpc(await makeToken(cookie), { jsonrpc: '2.0', id: 2, method: 'tools/list' })).json()).result.tools.map(t => t.name)).not.toContain('log_bodyweight');
+    const token = await makeToken(cookie, { workouts: 'view', bodyweight: 'apply' });
+    const j = await (await rpc(token, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'log_bodyweight', arguments: { entries: [{ date: '2026-11-01', weight: 80.4 }, { date: '2026-11-02', weight: 80.1 }] } } })).json();
+    expect(JSON.parse(j.result.content[0].text).saved).toBe(true);
+    const data = await (await api('/api/data', { cookie })).json();
+    expect(data.state.bodyweight.map(b => [b.d, b.w])).toEqual([['2026-11-01', 80.4], ['2026-11-02', 80.1]]);
+  });
+
   it('a browser page on another origin is turned away', async () => {
     expect((await rpc('ogt_' + 'a'.repeat(43), init, { origin: 'https://evil.example' })).status).toBe(403);
   });
