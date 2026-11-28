@@ -72,6 +72,13 @@ export function createApp({ sql, env, now = Date.now }) {
     return db.users.find(isAdmin)?.id || null;
   }
   const isOwner = user => !!user && isAdmin(user) && user.id === ownerId();
+  // server.js requireAdmin: only the 403 is audited, a 401 is any bot poking /api/admin/*.
+  function requireAdmin(req, res) {
+    const user = readSession(req);
+    if (!user) { json(res, 401, { error: 'not signed in' }); return null; }
+    if (!isAdmin(user)) { audit(req, 'admin.denied', { ok: false, user }); json(res, 403, { error: 'forbidden' }); return null; }
+    return user;
+  }
   function claimFirstAdmin(req, user) {
     if (!FIRST_USER_ADMIN || db.users.length !== 0) return;
     user.admin = true;
@@ -804,6 +811,57 @@ export function createApp({ sql, env, now = Date.now }) {
       const user = readSession(req);
       if (user) audit(req, 'auth.logout', { user });
       json(res, 200, { ok: true }, { 'Set-Cookie': clearCookie });
+    },
+    /* ---------- admin: the people list and invite codes (server.js), the rest is not ported ---------- */
+    // With sign-ups closed (INVITE_ONLY) an invite is the only way in, so the admin screen's
+    // people list and its invites work here; the other admin tools answer 404 as before.
+    'GET /api/admin/users': async (req, res) => {
+      const admin = requireAdmin(req, res); if (!admin) return;
+      const users = await Promise.all(db.users.map(async u => {
+        let S = {};
+        try { S = (await profile(u.id).read())?.state || {}; } catch { /* an unreadable profile still lists */ }
+        const workouts = Array.isArray(S.workouts) ? S.workouts.filter(w => w && typeof w === 'object') : [];
+        return {
+          id: u.id, name: u.name, created: u.created || null,
+          disabled: !!u.disabled, admin: isAdmin(u), owner: isOwner(u), invitedBy: u.invitedBy || null,
+          workouts: workouts.length,
+          lastSync: Math.max(S._ts || 0, u.lastPull || 0) || null,
+          hasPush: false, live: null,
+        };
+      }));
+      json(res, 200, { users, invite_only: INVITE_ONLY, data_view: false, now: now() });
+    },
+    'GET /api/admin/invites': async (req, res) => {
+      if (!requireAdmin(req, res)) return;
+      const invites = db.invites.map(i => ({
+        ...i, usedByName: i.usedBy ? (db.users.find(u => u.id === i.usedBy) || {}).name || null : null,
+      }));
+      json(res, 200, { invites, invite_only: INVITE_ONLY });
+    },
+    'POST /api/admin/invites/new': async (req, res) => {
+      const admin = requireAdmin(req, res); if (!admin) return;
+      const body = await readBody(req);
+      let code;
+      // 64 bits, as server.js: /api/register/options says whether a code is good, so the code
+      // itself has to be what is not worth guessing.
+      do { code = Array.from(crypto.getRandomValues(new Uint8Array(8))).map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase(); }
+      while (db.invites.some(i => i.code === code));
+      const invite = { code, note: text(body.note).slice(0, 60), createdBy: admin.id, created: new Date(now()).toISOString() };
+      db.invites.push(invite);
+      saveDb();
+      audit(req, 'admin.invite.create', { user: admin, msg: code });
+      json(res, 200, { invite });
+    },
+    'POST /api/admin/invites/revoke': async (req, res) => {
+      const admin = requireAdmin(req, res); if (!admin) return;
+      const body = await readBody(req);
+      const inv = db.invites.find(i => i.code === text(body.code).toUpperCase());
+      if (!inv) return json(res, 404, { error: 'no such code' });
+      if (inv.usedBy) return json(res, 400, { error: 'already used, cannot revoke' });
+      db.invites = db.invites.filter(i => i.code !== inv.code);
+      saveDb();
+      audit(req, 'admin.invite.revoke', { user: admin, msg: inv.code });
+      json(res, 200, { ok: true });
     },
     'POST /api/logout/all': async (req, res) => {
       const user = readSession(req);
