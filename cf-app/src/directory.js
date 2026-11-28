@@ -831,6 +831,12 @@ export function createApp({ sql, env, now = Date.now }) {
       }));
       json(res, 200, { users, invite_only: INVITE_ONLY, data_view: false, now: now() });
     },
+    // The activity log: audit events go to the Worker's logs (wrangler tail, Observability), not to
+    // a file the server can page through, so the screen is told the log is off here.
+    'GET /api/admin/audit': async (req, res) => {
+      if (!requireAdmin(req, res)) return;
+      json(res, 200, { events: [], total: 0, nextBefore: null, enabled: false, ip_mode: 'off', retention: { max: 0, days: 0 }, now: now() });
+    },
     'GET /api/admin/invites': async (req, res) => {
       if (!requireAdmin(req, res)) return;
       const invites = db.invites.map(i => ({

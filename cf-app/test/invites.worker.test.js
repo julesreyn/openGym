@@ -55,6 +55,8 @@ describe('invites with sign-ups closed', () => {
       // The friend is not an admin; nobody signed out gets the list.
       expect((await send('/api/admin/invites/new', { method: 'POST', cookie: friend.cookie, body: {} })).status).toBe(403);
       expect((await send('/api/admin/users')).status).toBe(401);
+      // The activity log section loads without an error: empty, and marked off.
+      expect(await (await send('/api/admin/audit?limit=50&cat=', { cookie: owner.cookie })).json()).toMatchObject({ events: [], enabled: false });
 
       // An unused code can be taken back.
       const spare = (await (await send('/api/admin/invites/new', { method: 'POST', cookie: owner.cookie, body: {} })).json()).invite.code;
