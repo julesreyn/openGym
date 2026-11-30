@@ -359,7 +359,7 @@ export function createApp({ sql, env, now = Date.now }) {
   // A client metadata document is fetched over https with fetch (no node:https Agent here):
   // public addresses only, which Cloudflare's own egress already guarantees.
   const fetchCimd = async u => {
-    const r = await fetch(u, { redirect: 'error', headers: { accept: 'application/json' }, signal: AbortSignal.timeout(5000) });
+    const r = await fetch(u, { redirect: 'manual', headers: { accept: 'application/json' }, signal: AbortSignal.timeout(5000) });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     if (+(r.headers.get('content-length') || 0) > 16384) throw new Error('too large');
     const buf = await readCapped(r.body, 16384);
