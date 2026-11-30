@@ -12,6 +12,9 @@ import { buildServer, VERSION } from '../../mcp/src/server.js';
 import { withProfile } from '../../mcp/src/state.js';
 import { createRemoteProfile } from '../../mcp/src/remote.js';
 import { createWindow } from '../../api/rate-limit.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+const requestDir = new AsyncLocalStorage();
 
 export const MAX_BODY = 1024 * 1024;
 export const DEFAULT_SCOPE = 'workouts:view plans:apply bodyweight:view offline_access';
@@ -72,21 +75,21 @@ export async function handleMcp(request, env, ctx, { directory } = {}) {
 
   // The API, in-process: the same routes a remote MCP server would call, with the token. The
   // cached profile outlives this request, but a Durable Object stub may not (Workers refuses I/O
-  // on another request's objects), so each request hands the cache its own stub.
+  // on another request's objects): the fetch takes the stub of the request it runs in, from the
+  // async context, so two calls at once on one token each use their own.
   const key = await sha256(token);
   const t = Date.now();
   for (const [k, v] of cache) if (t - v.at > IDLE) cache.delete(k);
   let hit = cache.get(key);
   if (!hit) {
     if (cache.size > 500) cache.delete(cache.keys().next().value);
-    const via = { dir };
-    const fetchImpl = (u, init = {}) => via.dir.fetch(new Request(String(u), { method: init.method, headers: init.headers, body: init.body }));
-    hit = { remote: createRemoteProfile({ base: INTERNAL, token }, { fetchImpl }), via, at: t };
+    const fetchImpl = (u, init = {}) => requestDir.getStore().fetch(new Request(String(u), { method: init.method, headers: init.headers, body: init.body }));
+    hit = { remote: createRemoteProfile({ base: INTERNAL, token }, { fetchImpl }), at: t };
     cache.set(key, hit);
   }
   hit.at = t;
-  hit.via.dir = dir;
   const remote = hit.remote;
+  return requestDir.run(dir, async () => {
 
   let me;
   try { me = await remote.me({ fresh: true }); }
@@ -120,4 +123,5 @@ export async function handleMcp(request, env, ctx, { directory } = {}) {
     console.error('[opengym-mcp] request failed:', e?.message || e);
     return rpcError(500, 'internal error');
   }
+  });
 }

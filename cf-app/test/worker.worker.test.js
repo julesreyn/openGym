@@ -79,6 +79,15 @@ describe('remote MCP (/mcp)', () => {
     expect(data.state.bodyweight.map(b => [b.d, b.w])).toEqual([['2026-11-01', 80.4], ['2026-11-02', 80.1]]);
   });
 
+  it('calls at once on one token each get their answer', async () => {
+    const { cookie } = await signUp('Parallel');
+    await api('/api/data', { method: 'PUT', cookie, body: { state: doc(), baseRev: 0 } });
+    const token = await makeToken(cookie);
+    const call = name => rpc(token, { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name, arguments: {} } }).then(r => r.json());
+    const answers = await Promise.all(['list_workouts', 'get_bodyweight', 'list_workouts', 'get_bodyweight'].map(call));
+    for (const a of answers) expect(a.result.isError).toBeFalsy();
+  });
+
   it('a browser page on another origin is turned away', async () => {
     expect((await rpc('ogt_' + 'a'.repeat(43), init, { origin: 'https://evil.example' })).status).toBe(403);
   });
