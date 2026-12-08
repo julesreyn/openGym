@@ -76,14 +76,18 @@ Eleven read-only tools, and four that write:
 | `get_routine` | What does the Push Day routine prescribe? (sets/reps/weight and rest per exercise) |
 | `preview_session` | What will the app actually put on screen when I start this routine — after the progression policy and my history have overridden the plan? |
 | `get_week_plan` | What's planned when: the next seven days with their routines and how each was decided (coach week, a pinned session, an override, the weekday plan), the current coach week when one is running, and the weekday table. |
-| `list_workouts` | Recent sessions — newest first, with dates, sets done/planned, volume, duration, PRs. |
+| `list_workouts` | Recent sessions — newest first, with dates, sets done/planned, volume, duration, PRs. `exercise_id` keeps the sessions of one exercise, with its sets. |
 | `get_workout` | Full set-by-set breakdown of one session, by `workout_id` or by date. On a day with two sessions the date alone returns both ids to pick from rather than guessing at one. `form_videos` says how many sets were filmed; the videos themselves never leave the app. A set with a note of its own (set menu → Note) carries it as `sets[].note`. |
 | `get_bodyweight` | Weigh-ins, one value per day (the profile's "Daily weigh-in value": morning, average or last), each day's readings with their times, the latest weight, the goal line, and deltas vs goal. |
 | `estimate_1rm` | All-time best 1RM for an exercise + the trend, or a PR table across all exercises. |
+| `list_personal_records` | The load PRs recorded at each finished workout, newest first; by exercise and date. |
 | `muscle_balance` | Which muscles I've trained this week/month/all-time, ranked + which I've neglected. |
 | `get_programme` | My programmes (routines as a block of weeks with %1RM / RPE targets), and which week of the running one I'm in. |
 | `search_exercises` | Which exercise ids match "romanian deadlift" or "rear delt, dumbbell"? The library (built in plus your own) with body part, target and equipment, so a routine the assistant writes uses the exact exercise. |
 | `log_workout` | *Writes.* "I did dumbbell curls, 12 kg, 12/12/10" → a logged session in your history, on every device. Cardio too: "20 min treadmill at 3.5 mph, incline 7". Needs pairing or a token: [Logging workouts](#logging-workouts). |
+| `log_bodyweight` | *Writes.* "80.4 kg this morning", or a whole list of weigh-ins moved over from another app, into your body-weight log. Sending the same list twice does not double it. Needs pairing or a token. |
+| `list_custom_exercises` | Your own exercises (made in the app or left by an import from another app), with how much is logged under each. |
+| `merge_exercise` | *Writes.* Merges one exercise into another, like the app's Merge sheet: an imported "développé couché avec haltères" into the library's dumbbell bench press, so its history counts for the right muscles. Needs pairing or a token. |
 | `create_routine` | *Writes.* "Squat 5 × 5 at 100 kg, plank 3 × 60 s, Tuesdays and Fridays" → a routine in your plan. |
 | `update_routine` | *Writes.* Rename, replace or append exercises, move to other weekdays; every slot keeps the settings you did not mention. `expected_revision` makes it all-or-nothing against what you saw. |
 | `delete_routine` | *Writes.* Only with `confirm: true` and the `expected_revision` from `get_routine`. |
