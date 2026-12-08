@@ -8,9 +8,10 @@ import { TOOLS } from './tools.js'
 import { WRITE_TOOLS } from './write-tools.js'
 import { ROUTINE_TOOLS } from './routine-tools.js'
 import { BODYWEIGHT_TOOLS } from './bodyweight-tools.js'
+import { EXERCISE_READ_TOOLS, EXERCISE_WRITE_TOOLS } from './exercise-tools.js'
 
 export const VERSION = '0.2.0'
-export const ALL_TOOLS = [...TOOLS, ...WRITE_TOOLS, ...ROUTINE_TOOLS, ...BODYWEIGHT_TOOLS]
+export const ALL_TOOLS = [...TOOLS, ...WRITE_TOOLS, ...ROUTINE_TOOLS, ...BODYWEIGHT_TOOLS, ...EXERCISE_READ_TOOLS, ...EXERCISE_WRITE_TOOLS]
 
 // What each tool needs of a scoped token: [category, level] (api/tokens.js TOKEN_CATEGORIES).
 export const TOOL_NEEDS = {
@@ -20,11 +21,12 @@ export const TOOL_NEEDS = {
   muscle_balance: ['workouts', 'view'], get_bodyweight: ['bodyweight', 'view'],
   // The library is not the user's data: any token that may see workouts or plans gets it.
   search_exercises: [['workouts', 'view'], ['plans', 'view']],
-  log_workout: ['workouts', 'apply'], log_bodyweight: ['bodyweight', 'apply'],
+  list_custom_exercises: [['workouts', 'view'], ['plans', 'view']],
+  log_workout: ['workouts', 'apply'], log_bodyweight: ['bodyweight', 'apply'], merge_exercise: ['workouts', 'apply'],
   create_routine: ['plans', 'apply'], update_routine: ['plans', 'apply'], delete_routine: ['plans', 'apply'],
 }
 const RANK = { off: 0, view: 1, apply: 2 }
-const WRITES = new Set(['log_workout', 'log_bodyweight', 'create_routine', 'update_routine', 'delete_routine'])
+const WRITES = new Set(['log_workout', 'log_bodyweight', 'merge_exercise', 'create_routine', 'update_routine', 'delete_routine'])
 
 /** Whether a token holding `scopes` can use tool `name`. No scopes (the data folder, a paired
  *  session): every tool. A tool not in TOOL_NEEDS is never offered to a scoped token. */
@@ -55,7 +57,7 @@ export function buildServer({ scopes = null, around = fn => fn() } = {}) {
   for (const t of ALL_TOOLS) {
     if (!toolAllowed(t.name, scopes)) continue
     const annotations = WRITES.has(t.name)
-      ? { readOnlyHint: false, destructiveHint: t.name === 'delete_routine', idempotentHint: t.name === 'log_workout' || t.name === 'log_bodyweight', openWorldHint: false }
+      ? { readOnlyHint: false, destructiveHint: t.name === 'delete_routine' || t.name === 'merge_exercise', idempotentHint: t.name === 'log_workout' || t.name === 'log_bodyweight', openWorldHint: false }
       : { readOnlyHint: true, openWorldHint: false }
     server.tool(t.name, t.description, t.schema, annotations, async params => {
       try {
