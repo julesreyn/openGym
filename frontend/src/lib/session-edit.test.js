@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { editCompletedSession, saveWorkoutEdit, editLeftEmpty, deleteEditedWorkout, editChangesNothing } from './session-edit.js'
+import { editCompletedSession, saveWorkoutEdit, editLeftEmpty, deleteEditedWorkout, editChangesNothing, amendWorkout } from './session-edit.js'
 import { mergeStates } from './sync-merge.js'
 import { entryExcluded, lastEntryFor } from './history.js'
 
@@ -355,5 +355,37 @@ describe('editChangesNothing', () => {
     gone.workouts = []
     expect(editChangesNothing(gone)).toBe(false)
     expect(editChangesNothing({ active: null, workouts: [] })).toBe(false)
+  })
+})
+
+describe('amending a saved workout without the editor (MCP edit_workout)', () => {
+  it('appends entries, keeps the session where it was, stamps it and badges the new lead', () => {
+    const state = fixture()
+    const saved = amendWorkout(state, 'workout', { add: [entry(20, '0599')] }, 5000)
+    expect(saved).toMatchObject({ id: 'workout', d: '2026-09-01', start: 1000, end: 2000, note: 'old', _ts: 5000, vol: 300 })
+    expect(saved.entries.map(e => e.id)).toEqual(['0025', '0599'])
+    expect(saved.prs).toEqual(expect.arrayContaining(['0025', '0599']))
+  })
+
+  it('removes entries by exercise id and lowers a kept weight that only came from them', () => {
+    const state = fixture()
+    state.workouts[0].entries.push(entry(30, '0599'))
+    state.exWeights = { '0599': { w: 30, d: '2026-09-01' } }
+    const saved = amendWorkout(state, 'workout', { removeIds: ['0599'] }, 5000)
+    expect(saved.entries.map(e => e.id)).toEqual(['0025'])
+    expect(state.exWeights['0599']).toBeUndefined()
+  })
+
+  it('refuses to empty a workout or to touch one that is gone', () => {
+    const state = fixture()
+    expect(() => amendWorkout(state, 'workout', { removeIds: ['0025'] })).toThrow(/empty/)
+    expect(() => amendWorkout(state, 'nope', { add: [entry(10)] })).toThrow(/deleted/)
+  })
+
+  it('files the new custom exercises the added entries use, once', () => {
+    const state = fixture()
+    const c = { id: 'mc-plank', n: 'Dynamic plank', custom: true, bp: 'waist' }
+    amendWorkout(state, 'workout', { add: [{ id: 'mc-plank', sets: [{ sec: 30, done: true }], target: { mode: 'time' } }], customEx: [c, c] }, 5000)
+    expect(state.customEx).toEqual([c])
   })
 })

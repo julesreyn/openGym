@@ -14,6 +14,7 @@ import { localUid, invalidate } from './state.js'
 import { apiConfig, apiFetch, profilePaths } from './api-client.js'
 import { buildLoggedWorkout, appendLoggedWorkout, findDuplicate, BODY_PARTS, LOG_LIMITS } from '../../frontend/src/lib/log-workout.js'
 import { friendlyDuration } from './labels.js'
+import { amendWorkout } from '../../frontend/src/lib/session-edit.js'
 import { toSpeed, speedUnitOf, KMH_PER_MPH } from '../../frontend/src/lib/speed.js'
 
 const localIso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
@@ -123,6 +124,28 @@ const setSchema = z.object({
   incline: z.number().min(0).max(LOG_LIMITS.maxIncline).optional().describe('Cardio on foot (treadmill, stairs): grade in percent. Refused on a bike or rower.'),
 })
 
+// The token must be for the profile this server reads: a write never lands on someone else's.
+async function checkOwnProfile(cfg, paths, opts) {
+  const me = await apiFetch(cfg, paths.me, opts)
+  const uid = me.body?.user?.id
+  // A guard that cannot read whose token this is refuses rather than steps aside.
+  if (typeof uid !== 'string' || !uid) throw fail('EAPI', `the openGym server did not say which profile the token belongs to (GET ${paths.me}); nothing was saved`)
+  const local = localUid()
+  if (local && local !== uid) {
+    // The ids go to the operator on stderr, not into the model's context (state.js ambiguousUid).
+    console.error(`[opengym-mcp] OPENGYM_TOKEN is for profile ${uid}, this server reads ${local}`)
+    throw fail('EPROFILE', 'OPENGYM_TOKEN belongs to another profile than the one this server reads: pair again from the right profile, or set OPENGYM_UID to match (the ids are on the server\'s stderr)')
+  }
+}
+
+const exerciseSchema = z.object({
+  exercise: z.string().min(1).max(120).describe('Exercise name as the user said it ("dumbbell curl"), or an exercise id from search_exercises or an earlier answer.'),
+  create_custom: z.boolean().optional().describe('Create this as the user\'s own exercise when the library has nothing matching. Only after the user confirms.'),
+  body_part: z.enum(BODY_PARTS).optional().describe('Body part of a new custom exercise, when its name does not say.'),
+  note: z.string().max(280).optional().describe('A note on this exercise today.'),
+  sets: z.array(setSchema).min(1).max(LOG_LIMITS.maxSets),
+})
+
 export const logWorkout = {
   name: 'log_workout',
   description: [
@@ -143,13 +166,7 @@ export const logWorkout = {
     note: z.string().max(500).optional().describe('A note on the whole session.'),
     unit: z.enum(['kg', 'lb']).optional().describe('The unit the user gave weights in; defaults to the profile\'s. Converted when it differs.'),
     speed_unit: z.enum(['kmh', 'mph']).optional().describe('The unit cardio speeds (and distances: km or mi) are given in; defaults to the profile\'s.'),
-    exercises: z.array(z.object({
-      exercise: z.string().min(1).max(120).describe('Exercise name as the user said it ("dumbbell curl"), or an exercise id from search_exercises or an earlier answer.'),
-      create_custom: z.boolean().optional().describe('Create this as the user\'s own exercise when the library has nothing matching. Only after the user confirms.'),
-      body_part: z.enum(BODY_PARTS).optional().describe('Body part of a new custom exercise, when its name does not say.'),
-      note: z.string().max(280).optional().describe('A note on this exercise today.'),
-      sets: z.array(setSchema).min(1).max(LOG_LIMITS.maxSets),
-    })).min(1).max(LOG_LIMITS.maxExercises),
+    exercises: z.array(exerciseSchema).min(1).max(LOG_LIMITS.maxExercises),
     dry_run: z.boolean().optional().describe('Build and return the preview without saving anything.'),
     allow_duplicate: z.boolean().optional().describe('Log it even though the same sets are already logged that day (a genuine second session). Give it a different start or name too.'),
   },
@@ -165,16 +182,7 @@ export const logWorkout = {
     }
     const input = inputOf({ ...params, date: params.date || localIso(new Date(now)) })
 
-    const me = await apiFetch(cfg, paths.me, opts)
-    const uid = me.body?.user?.id
-    // A guard that cannot read whose token this is refuses rather than steps aside.
-    if (typeof uid !== 'string' || !uid) throw fail('EAPI', `the openGym server did not say which profile the token belongs to (GET ${paths.me}); nothing was saved`)
-    const local = localUid()
-    if (local && local !== uid) {
-      // The ids go to the operator on stderr, not into the model's context (state.js ambiguousUid).
-      console.error(`[opengym-mcp] OPENGYM_TOKEN is for profile ${uid}, this server reads ${local}`)
-      throw fail('EPROFILE', 'OPENGYM_TOKEN belongs to another profile than the one this server reads: pair again from the right profile, or set OPENGYM_UID to match (the ids are on the server\'s stderr)')
-    }
+    await checkOwnProfile(cfg, paths, opts)
 
     let got = await apiFetch(cfg, paths.data, opts)
     // A description without a unit is in the profile's, as the profile was when first read: a
@@ -239,4 +247,87 @@ export const logWorkout = {
   },
 }
 
-export const WRITE_TOOLS = [logWorkout]
+/* edit_workout: a session already in the history, corrected after the fact ("add the plank I did",
+   "I skipped the leg curl, take it out"). Its day, start, name and note stay; the exercises added
+   are built exactly as log_workout builds them (same names, same sets), and the record is saved
+   the way the app's own editor saves one (lib/session-edit.js amendWorkout): stamped, so the edit
+   wins on every device, with its PR badges and kept weights worked out again. */
+export const editWorkout = {
+  name: 'edit_workout',
+  description: [
+    'Correct a workout already in the user\'s openGym history: add exercises they did but did not log, or remove ones they did not do. Identify it by workout_id (from list_workouts or get_workout).',
+    'add_exercises takes the same shape as log_workout\'s exercises (names or ids, one entry per set). remove_exercises takes exercise ids as get_workout shows them; every entry of that exercise goes.',
+    'The session\'s date, start, name and note do not change. It cannot leave a workout empty: deleting one is done in the app.',
+    'Call with dry_run: true first, show the user the result, and save once they agree.',
+  ].join(' '),
+  schema: {
+    workout_id: z.string().min(1).describe('The id from list_workouts or get_workout.'),
+    add_exercises: z.array(exerciseSchema).max(LOG_LIMITS.maxExercises).optional().describe('Exercises to append, as in log_workout.'),
+    remove_exercises: z.array(z.string().min(1)).max(LOG_LIMITS.maxExercises).optional().describe('Exercise ids to take out of this workout.'),
+    unit: z.enum(['kg', 'lb']).optional().describe('The unit added weights are given in; defaults to the profile\'s.'),
+    speed_unit: z.enum(['kmh', 'mph']).optional().describe('The unit added cardio speeds and distances are given in; defaults to the profile\'s.'),
+    dry_run: z.boolean().optional().describe('Build and return the result without saving anything.'),
+  },
+  handler: async (params, { env = process.env, fetchImpl } = {}) => {
+    const add = params.add_exercises || []
+    const removeIds = params.remove_exercises || []
+    if (!add.length && !removeIds.length) throw fail('EINPUT', 'nothing to change: give add_exercises, remove_exercises or both')
+    const cfg = apiConfig(env)
+    const opts = fetchImpl ? { fetchImpl } : {}
+    const now = Date.now()
+    const paths = profilePaths(cfg)
+    const saves = savesOf(crypto.createHash('sha256').update(cfg.token).digest('hex'), now)
+    if (!params.dry_run && saves.length >= WRITE_LIMIT) {
+      throw fail('ERATE', `already ${WRITE_LIMIT} saves in the last hour, the most taken in one go; nothing was saved. Wait a bit, or edit it in the app.`)
+    }
+    await checkOwnProfile(cfg, paths, opts)
+
+    let got = await apiFetch(cfg, paths.data, opts)
+    let unit = null, meanings = null
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      const doc = got.body?.state
+      if (!doc || typeof doc !== 'object') {
+        throw fail('ENOSTATE', 'this profile has no synced data on the server yet: open openGym and sign in on a device once, then try again')
+      }
+      const S = structuredClone(doc)
+      unit = unit || (S.unit === 'lb' ? 'lb' : 'kg')
+      const current = (S.workouts || []).find(w => w && w.id === params.workout_id)
+      if (!current) return { saved: false, problems: [{ field: 'workout_id', problem: 'no workout with this id: look it up with list_workouts' }] }
+      const there = new Set((current.entries || []).map(e => e?.id))
+      const missing = removeIds.filter(id => !there.has(id))
+      if (missing.length) {
+        return { saved: false, problems: missing.map(id => ({ field: 'remove_exercises', problem: `${id} is not in this workout`, in_workout: [...there] })) }
+      }
+      let built = { workout: { entries: [] }, customEx: [], resolved: [] }
+      if (add.length) {
+        built = withCustomsIndexed(S, () => buildLoggedWorkout(S, inputOf({ date: current.d, unit: params.unit, speed_unit: params.speed_unit, exercises: add }), { now, unit, meanings }))
+        if (built.problems) return { saved: false, problems: built.problems, next: 'Nothing was saved. Settle these with the user and call again.' }
+        meanings = meanings || Object.fromEntries(built.workout.entries.map(e => [e.id, e.target?.dbLoad || 'as']))
+      }
+      const su = params.speed_unit || speedUnitOf(S)
+      let saved
+      try {
+        saved = withCustomsIndexed({ customEx: [...(S.customEx || []), ...built.customEx] }, () =>
+          amendWorkout(S, current.id, { add: built.workout.entries, removeIds, customEx: built.customEx }, now))
+      } catch (err) {
+        return { saved: false, problems: [{ field: 'remove_exercises', problem: err.message }] }
+      }
+      const view = viewOf(saved, S, built, su)
+      if (params.dry_run) return { saved: false, dry_run: true, would_save: view }
+      const put = await apiFetch(cfg, paths.data, { ...opts, method: 'PUT', body: { state: S, baseRev: got.body.rev ?? 0, ...(typeof doc._wid === 'string' ? { baseWid: doc._wid } : {}) } })
+      if (put.status !== 409) {
+        invalidate()
+        saves.push(now)
+        console.error(`[opengym-mcp] edit_workout saved ${saved.id} for ${saved.d} (+${built.workout.entries.length} -${removeIds.length} exercises), rev ${put.body?.rev ?? '?'}`)
+        return { saved: true, ...view, revision: put.body?.rev ?? null }
+      }
+      if (!put.body?.state || typeof put.body.state !== 'object' || typeof put.body.rev !== 'number') {
+        throw fail('EAPI', 'the openGym server answered 409 without the current profile; nothing was saved')
+      }
+      got = { status: 200, body: { state: put.body.state, rev: put.body.rev } }
+    }
+    throw fail('ECONFLICT', `the profile kept changing on the server (${MAX_ATTEMPTS} attempts); nothing was saved, try again in a moment`)
+  },
+}
+
+export const WRITE_TOOLS = [logWorkout, editWorkout]

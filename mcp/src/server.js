@@ -19,11 +19,11 @@ export const TOOL_NEEDS = {
   muscle_balance: ['workouts', 'view'], get_bodyweight: ['bodyweight', 'view'],
   // The library is not the user's data: any token that may see workouts or plans gets it.
   search_exercises: [['workouts', 'view'], ['plans', 'view']],
-  log_workout: ['workouts', 'apply'],
+  log_workout: ['workouts', 'apply'], edit_workout: ['workouts', 'apply'],
   create_routine: ['plans', 'apply'], update_routine: ['plans', 'apply'], delete_routine: ['plans', 'apply'],
 }
 const RANK = { off: 0, view: 1, apply: 2 }
-const WRITES = new Set(['log_workout', 'create_routine', 'update_routine', 'delete_routine'])
+const WRITES = new Set(['log_workout', 'edit_workout', 'create_routine', 'update_routine', 'delete_routine'])
 
 /** Whether a token holding `scopes` can use tool `name`. No scopes (the data folder, a paired
  *  session): every tool. A tool not in TOOL_NEEDS is never offered to a scoped token. */
@@ -41,7 +41,7 @@ export const INSTRUCTIONS = [
   'openGym is the user\'s own gym tracker: their routines, weekly plan, logged workouts and body weight.',
   'Read before you advise: list_routines and get_week_plan for the plan, list_workouts and estimate_1rm for how training went, muscle_balance for what is under- or over-trained.',
   'To build or change a plan, find each exercise with search_exercises and pass its id, then call create_routine or update_routine with dry_run: true, show the user the preview and save only after they agree.',
-  'To log a session the user describes, use log_workout (dry_run first if you had to guess anything).',
+  'To log a session the user describes, use log_workout (dry_run first if you had to guess anything). To correct one already logged (an exercise forgotten or skipped), use edit_workout.',
   'Weights are in the profile\'s unit (kg or lb) unless you say otherwise. Deleting needs the user\'s explicit yes.',
   'A tool that is missing was not granted: the user picks what you may see and change when they connect openGym.',
 ].join(' ')
@@ -54,7 +54,7 @@ export function buildServer({ scopes = null, around = fn => fn() } = {}) {
   for (const t of ALL_TOOLS) {
     if (!toolAllowed(t.name, scopes)) continue
     const annotations = WRITES.has(t.name)
-      ? { readOnlyHint: false, destructiveHint: t.name === 'delete_routine', idempotentHint: t.name === 'log_workout', openWorldHint: false }
+      ? { readOnlyHint: false, destructiveHint: t.name === 'delete_routine' || t.name === 'edit_workout', idempotentHint: t.name === 'log_workout', openWorldHint: false }
       : { readOnlyHint: true, openWorldHint: false }
     server.tool(t.name, t.description, t.schema, annotations, async params => {
       try {
