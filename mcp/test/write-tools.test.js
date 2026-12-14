@@ -3,7 +3,7 @@
 // with the write is log-workout.e2e.test.js; the arithmetic is frontend/src/lib/log-workout.test.js.
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest'
 import http from 'node:http'
-import { logWorkout, WRITE_LIMIT, _resetWriteWindow } from '../src/write-tools.js'
+import { logWorkout, editWorkout, WRITE_LIMIT, _resetWriteWindow } from '../src/write-tools.js'
 import { apiBase, apiConfig } from '../src/api-client.js'
 import { _seedStateForTests } from '../src/state.js'
 
@@ -309,6 +309,45 @@ describe('configuration', () => {
     expect(() => apiBase('http://192.168.1.5')).toThrow(/https/)
     expect(() => apiBase('not a url')).toThrow(/not a URL/)
     expect(() => apiConfig({ OPENGYM_URL: 'http://gym.lan', OPENGYM_TOKEN: 'x' })).toThrow(/https/)
+  })
+})
+
+describe('edit_workout corrects a logged session through the server', () => {
+  const saved = () => ({ ...DOC(), workouts: [{ id: 'w1', d: '2026-12-10', start: 1000, end: 2000, name: 'Back', note: 'kept', prs: [], entries: [
+    { id: '0150', sets: [{ w: 40, r: 10, done: true }], target: { mode: 'reps' } },
+    { id: '0599', sets: [{ w: 30, r: 12, done: true }], target: { mode: 'reps' } },
+  ] }] })
+  const edit = params => editWorkout.handler(params, { env: api.env })
+  beforeEach(async () => { api = await stubApi(saved()) })
+
+  test('adds a timed hold and takes an exercise out, keeping the session as it was', async () => {
+    const r = await edit({ workout_id: 'w1', add_exercises: [{ exercise: '0463', sets: [{ seconds: 30 }, { seconds: 30 }] }], remove_exercises: ['0599'] })
+    expect(r.saved).toBe(true)
+    expect(r.exercises.map(e => e.id)).toEqual(['0150', '0463'])
+    expect(r.exercises[1].sets.map(s => s.seconds)).toEqual([30, 30])
+    const w = api.puts[0].state.workouts[0]
+    expect(w).toMatchObject({ id: 'w1', d: '2026-12-10', start: 1000, end: 2000, name: 'Back', note: 'kept' })
+    expect(w._ts).toBeGreaterThan(0)
+    expect(api.puts[0]).toMatchObject({ baseRev: 7, baseWid: 'w-abc' })
+  })
+
+  test('dry_run writes nothing', async () => {
+    const r = await edit({ workout_id: 'w1', remove_exercises: ['0599'], dry_run: true })
+    expect(r).toMatchObject({ saved: false, dry_run: true })
+    expect(r.would_save.exercises.map(e => e.id)).toEqual(['0150'])
+    expect(api.puts).toHaveLength(0)
+  })
+
+  test('an unknown workout, an exercise not in it, or an emptied workout come back as problems, unsaved', async () => {
+    expect((await edit({ workout_id: 'nope', remove_exercises: ['0150'] })).problems[0].field).toBe('workout_id')
+    expect((await edit({ workout_id: 'w1', remove_exercises: ['9999'] })).problems[0].problem).toMatch(/not in this workout/)
+    expect((await edit({ workout_id: 'w1', remove_exercises: ['0150', '0599'] })).problems[0].problem).toMatch(/empty/)
+    expect(api.puts).toHaveLength(0)
+  })
+
+  test('nothing to change is refused before any request', async () => {
+    await expect(edit({ workout_id: 'w1' })).rejects.toMatchObject({ code: 'EINPUT' })
+    expect(api.gets).toBe(0)
   })
 })
 

@@ -130,6 +130,7 @@ preview writes with `dry_run`, save after the user agrees.
 | log_workout | Workouts: Change directly |
 | log_bodyweight | Body weight: Change directly |
 | merge_exercise | Workouts: Change directly |
+| edit_workout | Workouts: Change directly |
 | create_routine, update_routine, delete_routine | Plans: Change directly |
 
 `update_routine` with `expected_revision` and `delete_routine` (which needs it, and
