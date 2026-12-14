@@ -145,6 +145,10 @@ test('mergeScoped: writes what it may, ignores what it read back unchanged, refu
   // customEx with plans at apply but workouts only at view.
   const r = mergeScoped(S, { customEx: [] }, { plans: 'apply', workouts: 'view' });
   assert.deepEqual(r.touched, ['plans']);
+  // An exercise merge (its record and the moved names) is a workouts write too, never a setting.
+  const m = mergeScoped(S, { exMerged: { c1: { into: '0289', _ts: 1 } }, exAliases: { '0289': ['Mine'] } }, { workouts: 'apply' });
+  assert.deepEqual(m.touched, ['workouts']);
+  assert.throws(() => mergeScoped(S, { exMerged: { c1: { into: '0289', _ts: 1 } } }, { workouts: 'view' }), e => e.code === 'scope');
   assert.throws(() => mergeScoped(S, [], scopes), e => e.code === 'bad-state');
   // Keys every object inherits name no category: refused like any other, never a crash.
   for (const k of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) {

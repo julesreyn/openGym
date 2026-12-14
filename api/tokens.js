@@ -43,6 +43,9 @@ const rank = lv => Math.max(0, TOKEN_LEVELS.indexOf(lv));
 export const KEY_CATEGORY = {
   workouts: ['workouts'], exWeights: ['workouts'], sessionTargets: ['plans'],
   customEx: ['workouts', 'plans'],
+  // A merge of one exercise into another (lib/exercise-merge.js, the MCP's merge_exercise) records
+  // itself here and moves the source's names onto the target: part of the same exercise identity.
+  exMerged: ['workouts', 'plans'], exAliases: ['workouts', 'plans'],
   routines: ['plans'], week: ['plans'], dayPlan: ['plans'], queue: ['plans'], rotation: ['plans'],
   scheduleMode: ['plans'], programmes: ['plans'], programme: ['plans'],
   bodyweight: ['bodyweight'], targetW: ['bodyweight'], rateGoal: ['bodyweight'],
