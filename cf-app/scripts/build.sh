@@ -15,7 +15,7 @@ if [ -e "$APP/dist/exercise-media" ]; then echo "dist/exercise-media must not ex
 
 # The headers nginx sets (web/nginx.conf.template, web/Dockerfile CONTENT_SECURITY_POLICY):
 # security headers on everything, then the three cache classes.
-CSP="${CONTENT_SECURITY_POLICY:-default-src 'self'; script-src 'self' 'sha256-G6hveK3W3qL6wotsg9mMbpCvPnzXurSHhi8Jb3TS2Vc='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; connect-src 'self' https: http:; worker-src 'self'; manifest-src 'self'; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'}"
+CSP="${CONTENT_SECURITY_POLICY:-default-src 'self'; script-src 'self' 'sha256-AIZA94+ePJUA1DLGgoFzS0TprL/yucvyXR8PgM9r3Ak='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; connect-src 'self' https: http:; worker-src 'self'; manifest-src 'self'; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'}"
 cat > "$APP/dist/_headers" <<EOF
 /*
   X-Frame-Options: DENY

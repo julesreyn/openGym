@@ -4,6 +4,7 @@
 // (contract.node.test.mjs, the real api/server.js) and against the Worker (contract.worker.test.js),
 // and both must produce the transcript in contract.golden.json: every status, the headers a
 // client reads, and the shape of every body, with the values that are meant to be stable.
+import { gzipSync } from 'node:zlib';
 import { softPasskey } from './soft-passkey.js';
 
 export const ORIGIN = 'http://localhost:8080';
@@ -86,6 +87,12 @@ export async function runScenario(send) {
   const r1 = await call('rev after write', 'GET', '/api/data/rev');
   await call('put, stale revision', 'PUT', '/api/data', { body: { state: { ...doc, unit: 'lb' }, baseRev: 0 } });
   await call('put, stale write id', 'PUT', '/api/data', { body: { state: { ...doc, unit: 'lb' }, baseRev: 1, baseWid: 'ffffffffffffffff' } });
+  // A gzipped sync push (config says gzip_body): read like a plain one, so the stale revision is seen.
+  const gz = (step, raw, enc = 'gzip') => call(step, 'PUT', '/api/data', { raw, headers: { 'content-type': 'application/json', 'content-encoding': enc } });
+  await gz('put gzipped, stale revision', gzipSync(JSON.stringify({ state: { ...doc, unit: 'lb' }, baseRev: 0 })));
+  await gz('put, not gzip', 'plain');
+  await gz('put, another encoding', JSON.stringify({ state: doc }), 'br');
+  await gz('put gzipped, unzips past the limit', gzipSync(Buffer.alloc(6 * 1024 * 1024, 32)));
   await call('put, second write', 'PUT', '/api/data', { body: { state: { ...doc, unit: 'lb' }, baseRev: 1, baseWid: r1.json.wid } });
   const dw = await call('data after writes', 'GET', '/api/data');
   await call('nudge check, bad date', 'GET', '/api/nudge-check?date=2026-13-45');

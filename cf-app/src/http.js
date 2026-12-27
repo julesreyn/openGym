@@ -54,7 +54,6 @@ export function json(res, code, obj, extraHeaders) {
   res.end(body);
 }
 
-/** Same answers as api/server.js readBody: {} for an empty body, 415, 413, 400 'invalid json'. */
 /**
  * A body read up to `max` bytes: the stream is cancelled as soon as more arrive, so an oversized
  * body (with or without a Content-Length) is never held in memory. → Uint8Array, or null when
@@ -78,14 +77,32 @@ export async function readCapped(body, max) {
   return out;
 }
 
-export async function readBody(req, max = MAX_BODY) {
+/** A gzipped body, unzipped up to `max` bytes: past that the unzipping stops there (a gzip bomb is a 413). */
+async function gunzipCapped(buf, max) {
+  let out;
+  try { out = await readCapped(new Response(buf).body.pipeThrough(new DecompressionStream('gzip')), max); }
+  catch { throw new HttpError(400, 'invalid gzip'); }
+  if (!out) throw new HttpError(413, 'body too large');
+  return out;
+}
+
+/**
+ * Same answers as api/server.js readBody: {} for an empty body, 415, 413, 400 'invalid json'.
+ * `gzip`: the route takes a body sent with Content-Encoding: gzip (PUT /api/data only).
+ */
+export async function readBody(req, { max = MAX_BODY, gzip = false } = {}) {
   const len = +(req.headers['content-length'] || 0);
   if (len > max) throw new HttpError(413, 'body too large');
-  const buf = await readCapped(req.raw.body, max);
+  let buf = await readCapped(req.raw.body, max);
   if (!buf) throw new HttpError(413, 'body too large');
   if (!buf.length) return {};
   if (!/^application\/json\s*(;|$)/i.test(req.headers['content-type'] || '')) {
     throw new HttpError(415, 'content-type must be application/json');
+  }
+  if (gzip) {
+    const enc = String(req.headers['content-encoding'] || '').trim().toLowerCase();
+    if (enc === 'gzip') buf = await gunzipCapped(buf, max);
+    else if (enc && enc !== 'identity') throw new HttpError(415, 'content-encoding must be gzip or none');
   }
   let body;
   try { body = JSON.parse(new TextDecoder().decode(buf)); }

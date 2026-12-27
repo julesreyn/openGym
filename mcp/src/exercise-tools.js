@@ -11,9 +11,9 @@
 import { z } from 'zod'
 import { getState } from './state.js'
 import { writePlan } from './routine-tools.js'
-import { resolveExercise } from '../../frontend/src/lib/log-workout.js'
+import { resolveExercise } from '../../frontend/src/lib/log-workout.ts'
 import { mergeExercise, mergeBlocked, mergePreview } from '../../frontend/src/lib/exercise-merge.js'
-import { EXIDX } from '../../frontend/src/lib/exercises.js'
+import { EXIDX } from '../../frontend/src/lib/exercises.ts'
 
 const list = v => (Array.isArray(v) ? v : [])
 const noState = () => ({ error: 'no synced data for this profile yet' })

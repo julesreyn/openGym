@@ -201,6 +201,7 @@
       "allow_guest": true,
       "api_tokens": true,
       "coach": null,
+      "gzip_body": "<boolean>",
       "invite_only": false,
       "mcp": true,
       "media": {
@@ -371,6 +372,73 @@
     }
   },
   {
+    "step": "put gzipped, stale revision",
+    "status": 409,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "error": "conflict",
+      "rev": 1,
+      "state": {
+        "_rev": "<number>",
+        "_wid": "<string>",
+        "_wids": [],
+        "bodyweight": [
+          {
+            "d": "2026-11-20",
+            "kg": "<number>"
+          }
+        ],
+        "lang": "<string>",
+        "routines": [],
+        "unit": "kg",
+        "workouts": [
+          {
+            "d": "2026-11-20",
+            "ex": [],
+            "id": "<string>",
+            "name": "Push"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "step": "put, not gzip",
+    "status": 400,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "error": "invalid gzip"
+    }
+  },
+  {
+    "step": "put, another encoding",
+    "status": 415,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "error": "content-encoding must be gzip or none"
+    }
+  },
+  {
+    "step": "put gzipped, unzips past the limit",
+    "status": 413,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "error": "body too large"
+    }
+  },
+  {
     "step": "put, second write",
     "status": 200,
     "headers": {
@@ -451,7 +519,7 @@
     "headers": {
       "access-control-allow-origin": "https://localhost",
       "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
-      "access-control-allow-headers": "Content-Type, Authorization, CF-Access-Client-Id, CF-Access-Client-Secret, X-OpenGym-Account, If-Match",
+      "access-control-allow-headers": "Content-Type, Authorization, CF-Access-Client-Id, CF-Access-Client-Secret, X-OpenGym-Account, If-Match, Content-Encoding",
       "access-control-max-age": "86400",
       "access-control-allow-private-network": "true",
       "vary": "Origin"

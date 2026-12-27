@@ -579,13 +579,19 @@ export function createApp({ sql, env, now = Date.now }) {
         return json(res, 400, LINK_INVALID);
       }
       const recovery = link.kind === 'recovery';
+      // Recovery on a full profile: the passkey used longest ago goes, to make room for this one,
+      // once we know the new credential is not already registered elsewhere.
       let dropped = null;
-      if (recovery && passkeyCount(user) >= MAX_PASSKEYS) {
+      const dup = (db.creds || []).some(c => c.id === cred.id);
+      if (!dup && recovery && passkeyCount(user) >= MAX_PASSKEYS) {
         const oldest = listPasskeys(db, user.id).slice().sort((a, b) => String(a.lastUsed || a.created || '').localeCompare(String(b.lastUsed || b.created || '')))[0];
-        if (oldest && !removePasskeyRecord(db, user.id, oldest.id, 1).error) dropped = oldest;
+        const rm = oldest && removePasskeyRecord(db, user.id, oldest.id, 1);
+        if (rm && !rm.error) dropped = rm.row;
       }
       const added = addPasskeyRecord(db, user.id, cred);
       if (added.error) {
+        // The evicted row goes back: a 409 returns without saveDb(), and memory must match the disk.
+        if (dropped) db.creds.push(dropped);
         audit(req, 'auth.link.fail', { ok: false, user, msg: added.code });
         return json(res, 409, { error: added.error, code: added.code });
       }
@@ -670,6 +676,8 @@ export function createApp({ sql, env, now = Date.now }) {
       json(res, 200, {
         invite_only: INVITE_ONLY, allow_guest: ALLOW_GUEST,
         signed_in: signed,
+        // PUT /api/data takes a gzipped body (http.js readBody); the app only sends one when told.
+        ...(signed ? { gzip_body: true } : {}),
         ...(API_TOKENS && signed ? { api_tokens: true, ...(MCP_ON ? { mcp: true } : {}) } : {}),
         ...(DEFAULT_LANG ? { default_lang: DEFAULT_LANG } : {}),
         ...(MEDIA_ON ? { media: mediaConfig(MEDIA_LIMITS) } : {}),
@@ -876,6 +884,7 @@ export function createApp({ sql, env, now = Date.now }) {
       dropPairings(user.id);
       dropDeviceLinks(db, user.id);
       revokeTokens(db, user.id);
+      db.subs = db.subs.filter(s => s.userId !== user.id);
       saveDb();
       audit(req, 'auth.logout.all', { user });
       json(res, 200, { ok: true }, { 'Set-Cookie': clearCookie });
@@ -968,7 +977,10 @@ export function createApp({ sql, env, now = Date.now }) {
     'PUT /api/data': async (req, res) => {
       const user = readSession(req);
       if (!user) return json(res, 401, { error: 'not signed in' });
-      const body = await readBody(req);
+      const body = await readBody(req, { gzip: true });
+      // The upload awaited: the account may have been deleted meanwhile, and a write now would
+      // bring its history back with no profile left to remove it.
+      if (readSession(req) !== user) return json(res, 401, { error: 'not signed in' });
       const refused = checkPutBody(body);
       if (refused) return json(res, refused.status, refused.body);
       // The compare-and-write happens inside the profile's own object (profile.js put).
@@ -999,7 +1011,7 @@ export function createApp({ sql, env, now = Date.now }) {
         && APP_ORIGINS.has(origin);
       res.writeHead(204, {
         'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization, CF-Access-Client-Id, CF-Access-Client-Secret, X-OpenGym-Account, If-Match',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, CF-Access-Client-Id, CF-Access-Client-Secret, X-OpenGym-Account, If-Match, Content-Encoding',
         'Access-Control-Max-Age': '86400',
         ...(pna ? { 'Access-Control-Allow-Private-Network': 'true' } : {})
       });
