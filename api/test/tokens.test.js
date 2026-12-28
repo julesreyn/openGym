@@ -120,6 +120,20 @@ test('scopedState: own sounds never, body facts only with body weight or measure
   assert.throws(() => mergeScoped(S, { sounds: [] }, { workouts: 'apply' }), e => e.code === 'scope');
 });
 
+// A gym card's value is the code that opens the turnstile. It has no category, and it must not
+// ride along as a setting either: no program needs it to read the training.
+test('scopedState: gym check-in cards never, whatever the token holds', () => {
+  const S = { ...doc(), gymCards: [{ id: 'g1', label: 'My gym', value: 'MEMBER-0001234', fmt: 'code128' }], lastGymCardId: 'g1', checkIn: true };
+  const all = { workouts: 'apply', plans: 'apply', bodyweight: 'apply', measurements: 'apply', notes: 'view' };
+  for (const scopes of [{ notes: 'view' }, { workouts: 'view' }, all]) {
+    const got = scopedState(S, scopes);
+    for (const k of ['gymCards', 'lastGymCardId']) assert.equal(k in got, false, k);
+    assert.equal(got.checkIn, true, 'the switch is a setting like any other');
+    assert.equal(JSON.stringify(got).includes('MEMBER-0001234'), false);
+  }
+  assert.throws(() => mergeScoped(S, { gymCards: [] }, all), e => e.code === 'scope');
+});
+
 test('mergeScoped: writes what it may, ignores what it read back unchanged, refuses the rest', () => {
   const S = doc();
   const scopes = { workouts: 'apply', plans: 'view' };
@@ -145,6 +159,10 @@ test('mergeScoped: writes what it may, ignores what it read back unchanged, refu
   // customEx with plans at apply but workouts only at view.
   const r = mergeScoped(S, { customEx: [] }, { plans: 'apply', workouts: 'view' });
   assert.deepEqual(r.touched, ['plans']);
+  // An exercise merge (its record and the moved names) is a workouts write too, never a setting.
+  const m = mergeScoped(S, { exMerged: { c1: { into: '0289', _ts: 1 } }, exAliases: { '0289': ['Mine'] } }, { workouts: 'apply' });
+  assert.deepEqual(m.touched, ['workouts']);
+  assert.throws(() => mergeScoped(S, { exMerged: { c1: { into: '0289', _ts: 1 } } }, { workouts: 'view' }), e => e.code === 'scope');
   assert.throws(() => mergeScoped(S, [], scopes), e => e.code === 'bad-state');
   // Keys every object inherits name no category: refused like any other, never a crash.
   for (const k of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) {
@@ -180,4 +198,25 @@ test('a connector access token past aexp is not found; rotateToken changes the v
   const next = rotateToken(row);
   assert.equal(findToken(db, token, () => user, 6000), null);
   assert.equal(findToken(db, next, () => user, 6000), row);
+});
+
+test('mergeScoped: a plans token sets how an exercise is loaded (#1425)', () => {
+  const S = { ...doc(), loadKind: { '0001': { kind: 'single', _ts: 1 } }, barWeights: { '0001': 20 } };
+  const plans = { plans: 'apply' };
+  const a = mergeScoped(S, { loadKind: { '0001': { kind: 'pairs', _ts: 2 } } }, plans);
+  assert.equal(a.next.loadKind['0001'].kind, 'pairs');
+  assert.deepEqual(a.touched, ['plans']);
+  const b = mergeScoped(S, { barWeights: { '0001': 0 } }, plans);
+  assert.equal(b.next.barWeights['0001'], 0);
+  assert.deepEqual(b.touched, ['plans']);
+  assert.equal(S.loadKind['0001'].kind, 'single', 'the stored copy is not touched');
+  assert.equal(S.barWeights['0001'], 20);
+  assert.throws(() => mergeScoped(S, { loadKind: { '0001': { kind: 'none', _ts: 3 } } }, { workouts: 'apply' }), e => e.code === 'scope');
+  assert.throws(() => mergeScoped(S, { barWeights: { '0001': 10 } }, { workouts: 'apply', plans: 'view' }), e => e.code === 'scope');
+  const p = scopedState(S, { plans: 'view' });
+  assert.deepEqual(p.loadKind, S.loadKind);
+  assert.deepEqual(p.barWeights, S.barWeights);
+  const bw = scopedState(S, { bodyweight: 'view' });
+  assert.equal('loadKind' in bw, false);
+  assert.equal('barWeights' in bw, false);
 });

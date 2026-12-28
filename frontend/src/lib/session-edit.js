@@ -10,12 +10,12 @@
 // between two copies keeps the version edited last (lib/sync-merge.js). So the edit replaces the
 // old copy wherever it is, is never joined by it as a duplicate, and an older copy cannot come
 // back over it on a 409.
-import { buildCompletedWorkout } from './finish-workout.js'
-import { beatsWeight } from './exercises.js'
-import { bestWeightForEntry, workoutVolume } from './history.js'
-import { hasCompletedWork } from './workout-model.js'
-import { stampWorkout } from './sync-merge.js'
-import { legacySyncKey, rebuildPrHistory } from './workout-date.js'
+import { buildCompletedWorkout } from './finish-workout.ts'
+import { beatsWeight } from './exercises.ts'
+import { bestWeightForEntry, workoutVolume } from './history.ts'
+import { hasCompletedWork } from './workout-model.ts'
+import { stampWorkout } from './sync-merge.ts'
+import { legacySyncKey, rebuildPrHistory } from './workout-date.ts'
 
 const clone = value => structuredClone(value)
 const list = v => (Array.isArray(v) ? v : [])
@@ -211,6 +211,40 @@ function draftRecord(active, current, key) {
     else record[k] = value
   }
   return record
+}
+
+/**
+ * Amends a saved workout without the editor (the MCP's edit_workout): appends `add` (completed
+ * entries, as buildLoggedWorkout builds them) and takes out every entry whose exercise id is in
+ * `removeIds`. Its day, start, end, name and note stay as they are. The record is stamped and its
+ * badges and kept weights follow the same rules as an editor Save. `customEx` are the new custom
+ * exercises the added entries use. Returns the saved record; throws when the workout is gone or
+ * the change would leave it empty (deleting a workout is the app's, not this).
+ */
+export function amendWorkout(state, key, { add = [], removeIds = [], customEx = [] } = {}, now = Date.now()) {
+  const index = key == null ? -1 : list(state.workouts).findIndex(w => keyOf(w) === key)
+  if (index < 0) throw new Error('Workout deleted')
+  const current = state.workouts[index]
+  const gone = new Set(removeIds)
+  const entries = [...list(current.entries).filter(e => !gone.has(e?.id)), ...clone(list(add))]
+  if (!entries.length) throw new Error('This would leave the workout empty')
+  const record = { ...clone(current), id: key, entries }
+  state.customEx = Array.isArray(state.customEx) ? state.customEx : []
+  const known = new Set(state.customEx.map(c => c?.id))
+  for (const c of customEx) {
+    if (!c || known.has(c.id) || !entries.some(e => e.id === c.id)) continue
+    known.add(c.id)
+    state.customEx.push({ ...c })
+  }
+  record.vol = workoutVolume(record)
+  stampWorkout(record, now)
+  state.workouts[index] = record
+  const touched = [...new Set([...list(current.entries), ...entries].map(e => e?.id).filter(id => id != null))]
+  state.workouts = rebuildPrHistory(state.workouts, touched, record)
+  const saved = state.workouts.find(w => keyOf(w) === key)
+  lowerKeptWeights(state, touched, current, saved)
+  state._ts = Math.max(now, (Number(state._ts) || 0) + 1)
+  return saved
 }
 
 /** The saved record the editor is open on, as history holds it now — or null (none open, or it
